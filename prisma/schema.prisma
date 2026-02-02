@@ -1,0 +1,95 @@
+generator client {
+    provider        = "prisma-client-js"
+    previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+    provider   = "postgresql"
+    extensions = [postgis(version: "3.4")]
+}
+
+enum Role {
+    USER
+    PHARMACY
+    ADMIN
+}
+
+model User {
+    id            String     @id @default(uuid())
+    name          String
+    email         String     @unique
+    password_hash String
+    role          Role       @default(USER)
+    created_at    DateTime   @default(now())
+    updated_at    DateTime   @updatedAt
+    pharmacies    Pharmacy[]
+
+    @@map("users")
+}
+
+model Pharmacy {
+    id             String                                 @id @default(uuid())
+    owner_id       String
+    name           String
+    address        String
+    latitude       Float
+    longitude      Float
+    // Use Unsupported for PostGIS geography type until native support is fully stable/typed perfectly
+    // dependent on specific Prisma versions. For now, we use standard PostGIS setup.
+    // Actually, with 'postgresqlExtensions' and 'geo' preview, we might try native if available,
+    // but typically Unsupported("geography(Point, 4326)") is the safest way to ensure PostGIS geography type.
+    geo_point      Unsupported("geography(Point, 4326)")?
+    verified       Boolean                                @default(false)
+    license_number String?
+    phone          String?
+    created_at     DateTime                               @default(now())
+    updated_at     DateTime                               @updatedAt
+    owner          User                                   @relation(fields: [owner_id], references: [id], onDelete: Cascade)
+    inventory      Inventory[]
+
+    @@index([verified])
+    @@index([geo_point], name: "pharmacy_geo_index", type: Gist)
+    @@map("pharmacies")
+}
+
+model Drug {
+    id              String      @id @default(uuid())
+    generic_name    String
+    brand_name      String?
+    form            String?
+    strength        String?
+    searchable_text String? // Populated via trigger or application logic for full text search
+    created_at      DateTime    @default(now())
+    updated_at      DateTime    @updatedAt
+    aliases         DrugAlias[]
+    inventory       Inventory[]
+
+    @@index([searchable_text])
+    @@map("drugs")
+}
+
+model DrugAlias {
+    id      String @id @default(uuid())
+    drug_id String
+    alias   String
+    drug    Drug   @relation(fields: [drug_id], references: [id], onDelete: Cascade)
+
+    @@index([alias])
+    @@map("drug_aliases")
+}
+
+model Inventory {
+    id          String   @id @default(uuid())
+    pharmacy_id String
+    drug_id     String
+    price       Decimal  @db.Decimal(10, 2)
+    quantity    Int
+    in_stock    Boolean  @default(true)
+    updated_at  DateTime @updatedAt
+    pharmacy    Pharmacy @relation(fields: [pharmacy_id], references: [id], onDelete: Cascade)
+    drug        Drug     @relation(fields: [drug_id], references: [id], onDelete: Cascade)
+
+    @@unique([pharmacy_id, drug_id])
+    @@index([in_stock])
+    @@map("inventory")
+}
